@@ -11,7 +11,7 @@ import { linkExample, linkProblem, normalizeLink } from "../../shared/links";
 import { api, cachedApi } from "../api";
 import { amount, balance, duration, iso, lower, lrm, num, short, stars } from "../format";
 import { catName, t, tErr } from "../i18n";
-import { Icon, StarIcon } from "../icons";
+import { Icon } from "../icons";
 import { refreshMe } from "../me";
 import { reducedMotion } from "../motion";
 import { enc, navigate } from "../router";
