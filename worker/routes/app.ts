@@ -402,7 +402,7 @@ app.post("/wallet/manual-topups", async (c) => {
   ).bind(b.methodId).first<{id:string;currency:string;min_amount:number;max_amount:number}>();
   if (!method) return err(c, 404, "METHOD_UNAVAILABLE");
   const amount = Number(b.amount);
-  if (!Number.isFinite(amount) || amount < method.min_amount || (method.max_amount > 0 && amount > method.max_amount)) return err(c, 400, "INVALID_AMOUNT", {min:method.min_amount,max:method.max_amount});
+  if (!Number.isFinite(amount) || amount <= 0 || amount < method.min_amount || (method.max_amount > 0 && amount > method.max_amount)) return err(c, 400, "INVALID_AMOUNT", {min:method.min_amount,max:method.max_amount});
   const now = Math.floor(Date.now()/1000);
   const r = await c.env.DB.prepare(
     "INSERT INTO manual_topups(user_id,method_id,currency,amount,proof_data,status,created_at) VALUES(?1,?2,?3,?4,?5,'pending',?6) RETURNING id",
