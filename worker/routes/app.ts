@@ -3,16 +3,14 @@ import { type LedgerItem, type Me, type OrderDraft, pickLang, type Lang, LANGS }
 import { validateInitData, type TgUser } from "../auth";
 import { getService, listCategories, listPlatforms, listServices, searchServices, servicesByIds } from "../catalog";
 import { type Env, isOwner } from "../env";
-import { MAX_STARS_PER_PAYMENT, starsToCover } from "../../shared/stars";
+import { MAX_STARS_PER_PAYMENT } from "../../shared/stars";
 import { starsText } from "../botMessages";
-import { botPlain } from "../i18n";
 import { cancelOrder, getOrderRow, OrderError, orderView, placeOrder, refillOrder, refreshOrder, type OrderRow } from "../orders";
 import { createInvoice, TooManyInvoices } from "../payments";
 import { attachReferral, channelGateRequired, onHomeReached, parseRef, referralStats, RetryLater, rewardStars, verifyChannel } from "../growth";
-import { checkDraft, orderCharge } from "../pricing";
+import { checkDraft } from "../pricing";
 import { brandInfo } from "../brand";
 import { getSettings, type Settings } from "../settings";
-import { groupInt } from "../../shared/num";
 
 export interface UserRow {
   id: number;
@@ -265,7 +263,7 @@ async function draftFor(c: C, draft: OrderDraft) {
   if (!svc) throw new OrderError("SERVICE_NOT_FOUND");
   const check = checkDraft({ ...svc, type_key: svc.typeKey, dripfeed: !!svc.dripFeed, dripMax: svc.dripFeed?.max_total_minutes ?? null }, draft);
   if ("error" in check) throw new OrderError(check.error, check.details);
-  return { svc, check, charge: orderCharge(svc.rate, check.quantity, svc.quantityMode) };
+  return { svc, check };
 }
 
 function orderErr(c: C, e: unknown) {
