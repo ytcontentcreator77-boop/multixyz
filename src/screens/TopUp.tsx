@@ -2,12 +2,11 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, pollDelay } from "../api";
 import { ArtTopUpSuccess } from "../art";
-import { balanceStars } from "../../shared/stars";
-import { balance, num, stars, starsRate } from "../format";
+import { balance, num, stars } from "../format";
 import { t, type Key } from "../i18n";
 import { Icon, StarIcon } from "../icons";
 import { refreshMe } from "../me";
-import { Confetti, reducedMotion, useCountUp } from "../motion";
+import { Confetti, reducedMotion } from "../motion";
 import { back, navigate, useRoute } from "../router";
 import { meStore } from "../store";
 import { haptic, openInvoice } from "../tg";
@@ -229,11 +228,8 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
   );
 }
 
-function TopUpSuccess({ added, oldBalance, paymentId, confirmed, ret }: Done & { ret: string | null }) {
+function TopUpSuccess({ added, paymentId, confirmed, ret }: Done & { ret: string | null }) {
   const me = meStore.use()!;
-  // Count from the balance before paying to the new one (once, at mount); follows a late credit too. Whole Stars.
-  const now = balanceStars(me.balance, starsRate());
-  const shown = useCountUp(now, { from: balanceStars(oldBalance, starsRate()), duration: 900, delay: 300 });
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -287,10 +283,7 @@ function TopUpSuccess({ added, oldBalance, paymentId, confirmed, ret }: Done & {
       </div>
       <div class="card pad new-balance rise" style={at(340)}>
         <span>{t("topup.newBalance")}</span>
-        <b class="num-xl count" dir="ltr" aria-hidden="true">
-          {stars(shown)}
-        </b>
-        <span class="sr">{stars(now)}</span>
+        <b class="num-xl count" dir="ltr"><Num>{balance(me.balance)}</Num></b>
       </div>
     </Screen>
   );
