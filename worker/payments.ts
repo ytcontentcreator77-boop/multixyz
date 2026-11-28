@@ -162,7 +162,7 @@ export async function onSuccessfulPayment(
     });
     return;
   }
-
+}
 
 type RefundResult = { ok: boolean; error?: string; details?: Record<string, unknown> };
 
