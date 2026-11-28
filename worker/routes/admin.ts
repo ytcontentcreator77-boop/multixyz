@@ -675,7 +675,9 @@ admin.get("/users/:id", async (c) => {
   if (!id) return err(c, 404, "NOT_FOUND");
   const [user, stats, invitedBy, orders, payments] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT id, first_name, last_name, username, language_code, lang, balance, banned, can_message, channel_ok, created_at, last_seen_at, home_at
+      `SELECT id, first_name, last_name, username, language_code, lang, balance,
+         (SELECT per_usd FROM currencies WHERE code='INR') AS inrRate,
+         banned, can_message, channel_ok, created_at, last_seen_at, home_at
        FROM users WHERE id = ?1`,
     ).bind(id),
     c.env.DB.prepare(
