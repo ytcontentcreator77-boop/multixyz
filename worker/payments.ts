@@ -1,11 +1,8 @@
 import { starsCredit } from "../shared/stars";
 import { type Lang, type OrderDraft, pickLang } from "../shared/types";
-import { getService } from "./catalog";
 import type { Env } from "./env";
 import { botPlain, botText } from "./i18n";
 import { amountText, balanceText, linkText, starsText } from "./botMessages";
-import { OrderError, placeOrder } from "./orders";
-import { checkDraft } from "./pricing";
 import { getSettings, type Settings } from "./settings";
 import { tg, webAppButton } from "./telegram";
 import { groupInt } from "../shared/num";
