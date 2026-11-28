@@ -2,10 +2,9 @@ import { starsCredit } from "../shared/stars";
 import { type Lang, type OrderDraft, pickLang } from "../shared/types";
 import type { Env } from "./env";
 import { botPlain, botText } from "./i18n";
-import { amountText, balanceText, linkText, starsText } from "./botMessages";
+import { amountText, balanceText, starsText } from "./botMessages";
 import { getSettings, type Settings } from "./settings";
 import { tg, webAppButton } from "./telegram";
-import { groupInt } from "../shared/num";
 
 
 interface PaymentRow {
