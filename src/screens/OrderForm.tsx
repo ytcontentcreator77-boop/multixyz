@@ -8,7 +8,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { OrderView, ServiceDetail, ServiceField } from "../../shared/types";
 import { platformName } from "../../shared/platforms";
 import { linkExample, linkProblem, normalizeLink } from "../../shared/links";
-import { api, ApiError, cachedApi } from "../api";
+import { api, cachedApi } from "../api";
 import { amount, balance, duration, iso, lower, lrm, num, short, stars } from "../format";
 import { catName, t, tErr } from "../i18n";
 import { Icon, StarIcon } from "../icons";
