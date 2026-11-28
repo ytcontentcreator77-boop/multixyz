@@ -73,6 +73,7 @@ export function AdminRoutes({ parts, query }: { parts: string[]; query: URLSearc
 
 const MAX_MARKUP = 1000;
 const ONE_USD = 1_000_000;
+const moneyINR = (micro: number, rate = 83.5) => "₹" + (micro / ONE_USD * rate).toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2});
 
 const pct = (n: number) => `+${+n.toFixed(1)}%`;
 /** Signed change with a real minus sign, e.g. "+2.1%" / "−1.4%". */
@@ -1372,6 +1373,7 @@ interface UserProfile {
     language_code: string | null;
     lang: string | null;
     balance: number;
+    inrRate: number;
     banned: number;
     can_message: number;
     channel_ok: number;
@@ -1479,7 +1481,7 @@ function AdminUser({ id }: { id: string }) {
           <>
             {u.banned ? <Notice tone="warn">Blocked: this user can't open the app.</Notice> : null}
             <div class="grid2 stagger">
-              <Stat label="Balance" ok sub={<Num>{money(u.balance)}</Num>}>
+              <Stat label="Balance" ok sub={<Num>{moneyINR(u.balance, u.inrRate)}</Num>}>
                 <Num>{balStars(u.balance)}</Num>
               </Stat>
               <Stat label="Paid with Stars" sub={<Num>{money(s.paid)}</Num>}>
