@@ -1,19 +1,26 @@
-import { balanceStars, shownStars, underOneStar } from "../shared/stars";
 import { getLang } from "./i18n";
 import { meStore } from "./store";
 
-/** Stars per $1 from the server (every amount is stored in micro-USD and only shown as Stars) */
+/** Stars per USD remains the conversion used only by Telegram Stars wallet top-ups. */
 export const starsRate = () => meStore.get()?.starsPerUsd ?? 0;
 
-/** A micro-USD price, charge, refund or credit → "2 ⭐" (rounded up, like every price users see) */
+/** Convert stored micro-USD into the user's selected display currency. */
 export function amount(micro: number, opts: { sign?: boolean } = {}): string {
-  return stars(shownStars(micro, starsRate()), opts);
+  const me = meStore.get();
+  const currency = me?.currency ?? "INR";
+  const rate = me?.currencyRates?.find(x => x.code === currency)?.perUsd ?? (currency === "USD" ? 1 : currency === "NPR" ? 133.5 : 83.5);
+  const value = micro / 1_000_000 * rate;
+  const sign = opts.sign && value > 0 ? "+" : value < 0 ? "−" : "";
+  try {
+    return sign + new Intl.NumberFormat(locale(), { style: "currency", currency, maximumFractionDigits: 2 }).format(Math.abs(value));
+  } catch {
+    return sign + currency + " " + num(Math.abs(value));
+  }
 }
 
-/** A micro-USD balance → "1 ⭐" (rounded down: never shows more than the user has) */
+/** Wallet balance uses the same selected currency as prices. */
 export function balance(micro: number): string {
-  if (underOneStar(micro, starsRate())) return `<${num(1)} ⭐`;
-  return stars(balanceStars(micro, starsRate()));
+  return amount(micro);
 }
 
 /** Whole Telegram Stars → "1,250 ⭐" (digits per locale, see num()); `sign` adds "+" / "−" for ledger deltas. */
