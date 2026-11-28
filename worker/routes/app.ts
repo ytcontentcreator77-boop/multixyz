@@ -3,16 +3,14 @@ import { type LedgerItem, type Me, type OrderDraft, pickLang, type Lang, LANGS }
 import { validateInitData, type TgUser } from "../auth";
 import { getService, listCategories, listPlatforms, listServices, searchServices, servicesByIds } from "../catalog";
 import { type Env, isOwner } from "../env";
-import { MAX_STARS_PER_PAYMENT, starsToCover } from "../../shared/stars";
+import { MAX_STARS_PER_PAYMENT } from "../../shared/stars";
 import { starsText } from "../botMessages";
-import { botPlain } from "../i18n";
 import { cancelOrder, getOrderRow, OrderError, orderView, placeOrder, refillOrder, refreshOrder, type OrderRow } from "../orders";
 import { createInvoice, TooManyInvoices } from "../payments";
 import { attachReferral, channelGateRequired, onHomeReached, parseRef, referralStats, RetryLater, rewardStars, verifyChannel } from "../growth";
-import { checkDraft, orderCharge } from "../pricing";
+import { checkDraft } from "../pricing";
 import { brandInfo } from "../brand";
 import { getSettings, type Settings } from "../settings";
-import { groupInt } from "../../shared/num";
 
 export interface UserRow {
   id: number;
@@ -23,6 +21,7 @@ export interface UserRow {
   language_code: string | null;
   lang: string | null;
   balance: number;
+  currency: string;
   notify: number;
   can_message: number;
   terms_accepted_at: number | null;
@@ -137,6 +136,8 @@ async function meView(c: C, background?: (p: Promise<unknown>) => void): Promise
     lang: c.get("lang"),
     langChosen: u.lang !== null,
     balance: u.balance,
+    currency: u.currency || 'INR',
+    currencyRates: (await c.env.DB.prepare("SELECT code,name,symbol,per_usd FROM currencies WHERE enabled = 1 AND code IN ('INR','NPR','USD') ORDER BY CASE code WHEN 'INR' THEN 1 WHEN 'NPR' THEN 2 ELSE 3 END").all<{code:string;name:string;symbol:string;per_usd:number}>()).results.map(x => ({ code:x.code,name:x.name,symbol:x.symbol,perUsd:x.per_usd })),
     notify: !!u.notify,
     canMessage: !!u.can_message,
     termsAccepted: !!u.terms_accepted_at,
@@ -192,7 +193,7 @@ app.get("/referrals", async (c) => c.json(await referralStats(c.env, c.get("sett
 app.get("/terms", (c) => c.json({ terms: c.get("settings").terms_text }));
 
 app.patch("/me", async (c) => {
-  const b = await readBody<{ lang?: string | null; notify?: boolean; canMessage?: boolean; acceptTerms?: boolean }>(c);
+  const b = await readBody<{ lang?: string | null; currency?: string; notify?: boolean; canMessage?: boolean; acceptTerms?: boolean }>(c);
   if (!b) return err(c, 400, "INVALID_BODY");
   const u = c.get("user");
   const sets: string[] = [];
@@ -201,6 +202,10 @@ app.patch("/me", async (c) => {
     if (b.lang !== null && !(LANGS as readonly string[]).includes(b.lang)) return err(c, 400, "INVALID_LANG");
     sets.push("lang = ?");
     vals.push(b.lang);
+  }
+  if (b.currency !== undefined) {
+    if (!['INR','NPR','USD'].includes(b.currency)) return err(c, 400, 'INVALID_CURRENCY');
+    sets.push('currency = ?'); vals.push(b.currency);
   }
   if (b.notify !== undefined) sets.push(`notify = ${b.notify ? 1 : 0}`);
   if (b.canMessage) sets.push("can_message = 1");
@@ -258,7 +263,7 @@ async function draftFor(c: C, draft: OrderDraft) {
   if (!svc) throw new OrderError("SERVICE_NOT_FOUND");
   const check = checkDraft({ ...svc, type_key: svc.typeKey, dripfeed: !!svc.dripFeed, dripMax: svc.dripFeed?.max_total_minutes ?? null }, draft);
   if ("error" in check) throw new OrderError(check.error, check.details);
-  return { svc, check, charge: orderCharge(svc.rate, check.quantity, svc.quantityMode) };
+  return { svc, check };
 }
 
 function orderErr(c: C, e: unknown) {
@@ -269,29 +274,12 @@ function orderErr(c: C, e: unknown) {
 
 app.post("/orders", async (c) => {
   if (await channelGateRequired(c.env, c.get("settings"), c.get("user"))) return err(c, 403, "CHANNEL_REQUIRED");
-  const draft = await readBody<OrderDraft & { payWith?: "balance" | "stars" }>(c);
+  const draft = await readBody<OrderDraft>(c);
   if (!draft || typeof draft.link !== "string") return err(c, 400, "INVALID_BODY");
   try {
-    const { svc, check, charge } = await draftFor(c, draft);
-    const link = check.link;
-    if (draft.payWith === "stars") {
-      const lang = c.get("lang");
-      const label = botPlain(lang, "invoiceOrder", { service: svc.name, quantity: groupInt(check.quantity) });
-      // Fewest whole Stars whose dollar value covers the charge; any change stays on the balance
-      const rate = c.get("settings").stars_per_usd;
-      const stars = starsToCover(charge, rate);
-      if (stars > MAX_STARS_PER_PAYMENT) return err(c, 400, "INVALID_AMOUNT", { min: starsText(1), max: starsText(MAX_STARS_PER_PAYMENT) });
-      const inv = await createInvoice(c.env, c.get("user").id, lang, stars, rate, {
-        serviceId: svc.id,
-        link,
-        quantity: check.quantity,
-        fields: check.fields,
-        dripMinutes: draft.dripMinutes,
-        label,
-      });
-      return c.json({ invoice: inv.link, stars: inv.stars, paymentId: inv.paymentId, charge });
-    }
-    const o = await placeOrder(c.env, c.get("user").id, svc, link, check.quantity, check.fields, draft.dripMinutes);
+    const { svc, check } = await draftFor(c, draft);
+    // Service checkout is wallet-only. Telegram Stars can fund the wallet, never pay for an order directly.
+    const o = await placeOrder(c.env, c.get("user").id, svc, check.link, check.quantity, check.fields, draft.dripMinutes);
     return c.json({ order: orderView(o) });
   } catch (e) {
     return orderErr(c, e);
@@ -395,6 +383,36 @@ app.post("/wallet/topup", async (c) => {
     if (e instanceof TooManyInvoices) return err(c, 429, "TOO_MANY_REQUESTS");
     throw e;
   }
+});
+
+app.get("/wallet/methods", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id,name,currency,details,min_amount,max_amount,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon FROM payment_methods WHERE kind='manual' AND enabled=1 ORDER BY sort,id",
+  ).all();
+  return c.json({ items: results });
+});
+
+app.post("/wallet/manual-topups", async (c) => {
+  if (await channelGateRequired(c.env, c.get("settings"), c.get("user"))) return err(c, 403, "CHANNEL_REQUIRED");
+  const b = await readBody<{ methodId:string; amount:number; proofData:string }>(c);
+  if (!b || typeof b.methodId !== "string" || typeof b.proofData !== "string") return err(c, 400, "INVALID_BODY");
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.proofData) || b.proofData.length > 1_500_000) return err(c, 400, "INVALID_PROOF");
+  const method = await c.env.DB.prepare(
+    "SELECT id,currency,min_amount,max_amount FROM payment_methods WHERE id=?1 AND kind='manual' AND enabled=1",
+  ).bind(b.methodId).first<{id:string;currency:string;min_amount:number;max_amount:number}>();
+  if (!method) return err(c, 404, "METHOD_UNAVAILABLE");
+  const amount = Number(b.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount < method.min_amount || (method.max_amount > 0 && amount > method.max_amount)) return err(c, 400, "INVALID_AMOUNT", {min:method.min_amount,max:method.max_amount});
+  const now = Math.floor(Date.now()/1000);
+  const r = await c.env.DB.prepare(
+    "INSERT INTO manual_topups(user_id,method_id,currency,amount,proof_data,status,created_at) VALUES(?1,?2,?3,?4,?5,'pending',?6) RETURNING id",
+  ).bind(c.get("user").id,method.id,method.currency,amount,b.proofData,now).first<{id:number}>();
+  return c.json({ok:true,id:r!.id,status:"pending"});
+});
+
+app.get("/wallet/manual-topups", async (c) => {
+  const {results}=await c.env.DB.prepare("SELECT id,method_id,currency,amount,status,credited_amount,created_at,reviewed_at,admin_note FROM manual_topups WHERE user_id=?1 ORDER BY id DESC LIMIT 30").bind(c.get("user").id).all();
+  return c.json({items:results});
 });
 
 app.get("/payments/:id", async (c) => {

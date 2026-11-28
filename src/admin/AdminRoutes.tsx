@@ -13,7 +13,7 @@ import { refreshMe } from "../me";
 import { back as goBack, enc, navigate } from "../router";
 import { confirmDialog, haptic, openLink, type ButtonSpec } from "../tg";
 import { AdminBranding } from "./Branding";
-import { AdminCurrencies, AdminIcons, AdminImport, AdminMessages, AdminPaymentMethods, AdminProviders } from "./Extras";
+import { AdminCurrencies, AdminIcons, AdminImport, AdminManualTopups, AdminMessages, AdminPaymentMethods, AdminProviders } from "./Extras";
 import { balStars, money, starsText, usdStars } from "./fmt";
 import { LEGEND, MoneyCells, MoneyTotalsBar, orderCells, ProfitReport, rateCells, type Report } from "./Money";
 import { AdminsSection, type Owners } from "./Access";
@@ -63,6 +63,7 @@ export function AdminRoutes({ parts, query }: { parts: string[]; query: URLSearc
   if (a === "import" && b) return <AdminImport providerId={b} />;
   if (a === "currencies") return <AdminCurrencies />;
   if (a === "payment-methods") return <AdminPaymentMethods />;
+  if (a === "manual-topups") return <AdminManualTopups />;
   if (a === "messages") return <AdminMessages />;
   if (a === "icons") return <AdminIcons />;
   return <AdminHome />;
@@ -72,6 +73,7 @@ export function AdminRoutes({ parts, query }: { parts: string[]; query: URLSearc
 
 const MAX_MARKUP = 1000;
 const ONE_USD = 1_000_000;
+const moneyINR = (micro: number, rate = 83.5) => "₹" + (micro / ONE_USD * rate).toLocaleString("en-IN", {minimumFractionDigits:2,maximumFractionDigits:2});
 
 const pct = (n: number) => `+${+n.toFixed(1)}%`;
 /** Signed change with a real minus sign, e.g. "+2.1%" / "−1.4%". */
@@ -307,6 +309,7 @@ const MANAGE: [string, IconName, string, string][] = [
   ["Service icons", "tag", "var(--pink)", "/admin/icons"],
   ["Currencies", "wallet", "var(--cream)", "/admin/currencies"],
   ["Payment methods", "receipt", "var(--lavender)", "/admin/payment-methods"],
+  ["Manual top-up requests", "wallet", "var(--lime)", "/admin/manual-topups"],
   ["Bot messages", "chat", "var(--sky)", "/admin/messages"],
 ];
 
@@ -1320,6 +1323,7 @@ interface UserRow {
   last_name: string;
   username: string | null;
   balance: number;
+  inrRate: number;
   banned: number;
   orders: number;
   paid: number;
@@ -1346,8 +1350,8 @@ function AdminUsers() {
               <Row
                 key={u.id}
                 title={fullName(u)}
-                meta={`${u.username ? `@${u.username} · ` : ""}ID ${u.id} · ${plural(u.orders, "order")} · paid ${balStars(u.paid)}${u.banned ? " · blocked" : ""}`}
-                value={<Num>{balStars(u.balance)}</Num>}
+                meta={`${u.username ? `@${u.username} · ` : ""}ID ${u.id} · ${plural(u.orders, "order")} · paid ${moneyINR(u.paid, u.inrRate)}${u.banned ? " · blocked" : ""}`}
+                value={<Num>{moneyINR(u.balance, u.inrRate)}</Num>}
                 onClick={() => navigate(`/admin/users/${u.id}`)}
               />
             ))}
@@ -1370,6 +1374,7 @@ interface UserProfile {
     language_code: string | null;
     lang: string | null;
     balance: number;
+    inrRate: number;
     banned: number;
     can_message: number;
     channel_ok: number;
@@ -1397,7 +1402,9 @@ function ledgerLine(r: LedgerRow): { title: string; href?: string } {
   const ref = r.ref ? ` #${r.ref}` : "";
   switch (r.kind) {
     case "topup":
-      return { title: `Top-up with Stars · payment${ref}`, href: r.ref ? `/admin/payments?q=${r.ref}` : undefined };
+      return r.note === "Manual payment"
+        ? { title: `Manual wallet top-up request${ref}`, href: "/admin/manual-topups" }
+        : { title: `Top-up with Stars · payment${ref}`, href: r.ref ? `/admin/payments?q=${r.ref}` : undefined };
     case "order":
       return { title: `Order${ref}`, href: r.ref ? `/admin/orders?q=${r.ref}` : undefined };
     case "refund":
@@ -1477,8 +1484,8 @@ function AdminUser({ id }: { id: string }) {
           <>
             {u.banned ? <Notice tone="warn">Blocked: this user can't open the app.</Notice> : null}
             <div class="grid2 stagger">
-              <Stat label="Balance" ok sub={<Num>{money(u.balance)}</Num>}>
-                <Num>{balStars(u.balance)}</Num>
+              <Stat label="Balance" ok sub={<Num>{starsText(balStars(u.balance))}</Num>}>
+                <Num>{moneyINR(u.balance, u.inrRate)}</Num>
               </Stat>
               <Stat label="Paid with Stars" sub={<Num>{money(s.paid)}</Num>}>
                 <Num>{starsText(s.paidStars)}</Num>
@@ -1641,7 +1648,7 @@ function BalanceSheet({ u, onClose, onSaved }: { u: UserProfile["user"]; onClose
   return (
     <Sheet
       title="Change balance"
-      sub={`${name} has ${starsText(have)} · ${money(u.balance)}`}
+      sub={`${name} has ${moneyINR(u.balance, u.inrRate)} · ${starsText(have)}`}
       onClose={onClose}
       footer={
         <button type="button" class={`btn${mode === "remove" ? " danger" : ""}`} disabled={busy} onClick={save}>

@@ -1,12 +1,11 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
+import { updateMe } from "../me";
 import type { LedgerItem } from "../../shared/types";
 import { api } from "../api";
 import { ArtBalanceCard } from "../art";
-import { balanceStars, underOneStar } from "../../shared/stars";
-import { amount as amountText, balance as balanceText, dateTime, isoIds, stars, starsRate } from "../format";
+import { amount as amountText, balance as balanceText, dateTime, isoIds, stars } from "../format";
 import { t } from "../i18n";
 import { Icon, StarIcon, type IconName } from "../icons";
-import { useCountUp } from "../motion";
 import { navigate } from "../router";
 import { meStore } from "../store";
 import { haptic } from "../tg";
@@ -17,9 +16,6 @@ const QUICK = [100, 250, 500, 1000];
 
 /** Ledger page size (the API returns 30 per page). */
 const PAGE = 30;
-
-/** Balance shown on the last Wallet visit in this app launch. A credit since then counts up from it (spec §7.7). */
-let lastSeenBalance: number | undefined;
 
 /** Leading tile per ledger kind (spec §5.10). No icon = the gold Telegram Stars icon. */
 const KIND: Record<LedgerItem["kind"], { icon?: IconName; plate: string }> = {
@@ -69,26 +65,12 @@ function LedgerRow({ item }: { item: LedgerItem }) {
 }
 
 function BalanceCard({ balance: micro }: { balance: number }) {
-  // Stored in micro-USD, shown as whole Stars (rounded down)
-  const balance = balanceStars(micro, starsRate());
-  // Less than one Star left: "<1 ⭐", not a misleading 0
-  const tiny = underOneStar(micro, starsRate());
-  // Count up only when the balance went up since the last visit. `from` is read once, at mount.
-  const [from] = useState(() => (lastSeenBalance !== undefined && balance > lastSeenBalance ? lastSeenBalance : undefined));
-  const shown = useCountUp(balance, { from, delay: 200, step: 1 });
-  useEffect(() => {
-    lastSeenBalance = balance;
-  }, [balance]);
-
   return (
     <div class="balance-card">
       <ArtBalanceCard />
       <div class="lbl">
         <span>{t("wallet.balance")}</span>
-        <b class="num-xl count" aria-hidden="true">
-          <Num>{tiny ? balanceText(micro) : stars(shown)}</Num>
-        </b>
-        <span class="sr">{balanceText(micro)}</span>
+        <b class="num-xl count"><Num>{balanceText(micro)}</Num></b>
       </div>
       <button type="button" class="white-pill press" onClick={() => (haptic.tap(), navigate("/topup"))}>
         <Icon name="plus" size={16} stroke={2.6} />
@@ -122,10 +104,12 @@ export function Wallet() {
   };
 
   const balance = res.data?.balance ?? me.balance;
+  const setCurrency = async (currency: string) => { try { await updateMe({currency}); } catch (e) { toast(errText(e), "error"); } };
 
   return (
     <Screen>
       <LargeTitle title={t("wallet.title")} />
+      <Section header="Display currency"><div class="card pad"><label>Choose currency<select value={me.currency} onChange={e=>void setCurrency((e.target as HTMLSelectElement).value)}>{me.currencyRates.map(x=><option value={x.code}>{x.code} · {x.name}</option>)}</select></label></div></Section>
 
       <BalanceCard balance={balance} />
 

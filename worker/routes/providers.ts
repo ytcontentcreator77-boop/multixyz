@@ -80,19 +80,31 @@ providers.put("/icons/category", async (c) => {
   return c.json({ ok: true });
 });
 
-providers.get("/currencies", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT * FROM currencies ORDER BY code").all()).results }));
+providers.get("/currencies", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT * FROM currencies WHERE code IN ('USD','INR','NPR') ORDER BY code").all()).results }));
 providers.put("/currencies/:code", async (c) => {
   const b = await c.req.json<{ per_usd?: number; enabled?: boolean }>().catch(() => null);
-  if (!b) return err(c, 400, "BAD_REQUEST");
+  if (!b || (b.per_usd !== undefined && (!Number.isFinite(b.per_usd) || b.per_usd <= 0))) return err(c, 400, "BAD_REQUEST");
   await c.env.DB.prepare("UPDATE currencies SET per_usd = COALESCE(?1, per_usd), enabled = COALESCE(?2, enabled) WHERE code = ?3").bind(b.per_usd ?? null, b.enabled === undefined ? null : +b.enabled, c.req.param("code")).run();
   return c.json({ ok: true });
 });
 
-providers.get("/payment-methods", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT id,name,kind,currency,details,min_amount,fee_pct,icon,enabled,sort FROM payment_methods ORDER BY sort").all()).results }));
+providers.get("/payment-methods", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT id,name,kind,currency,details,min_amount,max_amount,fee_pct,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon,enabled,sort FROM payment_methods WHERE kind='manual' ORDER BY sort").all()).results }));
+providers.post("/payment-methods", async (c) => {
+  const b = await c.req.json<Record<string, any>>().catch(() => null);
+  if (!b || typeof b.id !== "string" || !/^[a-z0-9_-]{2,40}$/.test(b.id) || typeof b.name !== "string" || !b.name.trim() || !["manual"].includes(b.kind ?? "manual")) return err(c,400,"BAD_REQUEST");
+  if (!["INR","NPR","USD"].includes(b.currency)) return err(c,400,"INVALID_CURRENCY");
+  await c.env.DB.prepare("INSERT INTO payment_methods(id,name,kind,currency,details,min_amount,max_amount,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon,enabled,sort) VALUES(?1,?2,'manual',?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)")
+    .bind(b.id,b.name.slice(0,60),b.currency,String(b.details??"").slice(0,3000),Math.max(0,Number(b.min_amount)||0),Math.max(0,Number(b.max_amount)||0),b.fee_enabled?1:0,Math.max(0,Number(b.fee_amount)||0),b.bonus_enabled?1:0,Math.max(0,Number(b.bonus_amount)||0),typeof b.qr_image==="string"?b.qr_image.slice(0,1500000):null,String(b.icon??"💳").slice(0,20),b.enabled?1:0,Number(b.sort)||100).run();
+  return c.json({ok:true});
+});
+providers.delete("/payment-methods/:id", async (c) => {
+  await c.env.DB.prepare("UPDATE payment_methods SET enabled=0 WHERE id=?1").bind(c.req.param("id")).run();
+  return c.json({ok:true});
+});
 providers.put("/payment-methods/:id", async (c) => {
   const b = await c.req.json<Record<string, any>>().catch(() => null);
-  if (!b) return err(c, 400, "BAD_REQUEST");
-  await c.env.DB.prepare("UPDATE payment_methods SET name=COALESCE(?1,name), details=COALESCE(?2,details), currency=COALESCE(?3,currency), min_amount=COALESCE(?4,min_amount), fee_pct=COALESCE(?5,fee_pct), icon=COALESCE(?6,icon), enabled=COALESCE(?7,enabled), api_url=COALESCE(?8,api_url), api_key=COALESCE(?9,api_key) WHERE id=?10")
-    .bind(b.name ?? null, b.details ?? null, b.currency ?? null, b.min_amount ?? null, b.fee_pct ?? null, b.icon ?? null, b.enabled === undefined ? null : +b.enabled, b.api_url ?? null, b.api_key ?? null, c.req.param("id")).run();
+  if (!b || (b.currency !== undefined && !["INR","NPR","USD"].includes(b.currency)) || (b.min_amount !== undefined && (!Number.isFinite(b.min_amount) || b.min_amount < 0)) || (b.max_amount !== undefined && (!Number.isFinite(b.max_amount) || b.max_amount < 0)) || (b.fee_amount !== undefined && (!Number.isFinite(b.fee_amount) || b.fee_amount < 0)) || (b.bonus_amount !== undefined && (!Number.isFinite(b.bonus_amount) || b.bonus_amount < 0))) return err(c, 400, "BAD_REQUEST");
+  await c.env.DB.prepare("UPDATE payment_methods SET name=COALESCE(?1,name), details=COALESCE(?2,details), currency=COALESCE(?3,currency), min_amount=COALESCE(?4,min_amount), fee_pct=COALESCE(?5,fee_pct), icon=COALESCE(?6,icon), enabled=COALESCE(?7,enabled), api_url=COALESCE(?8,api_url), api_key=COALESCE(?9,api_key), max_amount=COALESCE(?10,max_amount), fee_enabled=COALESCE(?11,fee_enabled), fee_amount=COALESCE(?12,fee_amount), bonus_enabled=COALESCE(?13,bonus_enabled), bonus_amount=COALESCE(?14,bonus_amount), qr_image=COALESCE(?15,qr_image) WHERE id=?16")
+    .bind(b.name ?? null, b.details ?? null, b.currency ?? null, b.min_amount ?? null, b.fee_pct ?? null, b.icon ?? null, b.enabled === undefined ? null : +b.enabled, b.api_url ?? null, b.api_key ?? null, b.max_amount ?? null, b.fee_enabled === undefined ? null : +b.fee_enabled, b.fee_amount ?? null, b.bonus_enabled === undefined ? null : +b.bonus_enabled, b.bonus_amount ?? null, b.qr_image ?? null, c.req.param("id")).run();
   return c.json({ ok: true });
 });

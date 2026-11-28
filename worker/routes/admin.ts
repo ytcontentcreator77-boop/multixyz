@@ -445,6 +445,47 @@ admin.get("/payments", async (c) => {
   return c.json({ ...page(results, (r) => r.id), totals: await paymentTotals(c.env), starsPerUsd: c.get("settings").stars_per_usd });
 });
 
+admin.get("/manual-topups", async (c) => {
+  const status = c.req.query("status") === "all" ? "" : (c.req.query("status") || "pending");
+  const where = status ? "WHERE t.status=?1" : "";
+  const stmt = c.env.DB.prepare(
+    `SELECT t.id,t.user_id,t.method_id,t.currency,t.amount,t.proof_data,t.status,t.credited_amount,t.admin_note,t.created_at,t.reviewed_at,u.first_name,u.last_name,u.username,m.name AS method_name,m.fee_enabled,m.fee_amount,m.bonus_enabled,m.bonus_amount
+     FROM manual_topups t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN payment_methods m ON m.id=t.method_id ${where} ORDER BY t.id DESC LIMIT 5`
+  );
+  const {results}= status ? await stmt.bind(status).all() : await stmt.all();
+  return c.json({items:results});
+});
+
+admin.post("/manual-topups/:id/review", async (c) => {
+  const b=await readBody<{decision:"accept"|"decline";creditAmount?:number;note?:string}>(c);
+  if (!b || !["accept","decline"].includes(b.decision)) return err(c,400,"INVALID_BODY");
+  const id=Number(c.req.param("id"));
+  const t=await c.env.DB.prepare(
+    "SELECT t.*,m.fee_enabled,m.fee_amount,m.bonus_enabled,m.bonus_amount,cur.per_usd FROM manual_topups t JOIN payment_methods m ON m.id=t.method_id JOIN currencies cur ON cur.code=t.currency WHERE t.id=?1"
+  ).bind(id).first<{id:number;user_id:number;currency:string;amount:number;status:string;fee_enabled:number;fee_amount:number;bonus_enabled:number;bonus_amount:number;per_usd:number}>();
+  if (!t || t.status!=="pending") return err(c,404,"REQUEST_NOT_PENDING");
+  const localCredit=b.creditAmount===undefined
+    ? t.amount-(t.fee_enabled?t.fee_amount:0)+(t.bonus_enabled?t.bonus_amount:0)
+    : Number(b.creditAmount);
+  if (b.decision==="accept" && (!Number.isFinite(localCredit) || localCredit<=0 || localCredit>1_000_000_000)) return err(c,400,"INVALID_CREDIT_AMOUNT");
+  const micro=Math.round(localCredit*t.per_usd*1_000_000);
+  const now=Math.floor(Date.now()/1000);
+  if (b.decision==="decline") {
+    const r=await c.env.DB.prepare("UPDATE manual_topups SET status='declined',admin_note=?2,reviewed_at=?3 WHERE id=?1 AND status='pending'").bind(id,(b.note??"").slice(0,500)||null,now).run();
+    if (!r.meta.changes) return err(c,409,"ALREADY_REVIEWED");
+    try { await tg(c.env.BOT_TOKEN,"sendMessage",{chat_id:t.user_id,text:"Your manual wallet top-up request #"+id+" was declined."}); } catch { /* notification is best effort */ }
+    return c.json({ok:true,status:"declined"});
+  }
+  const [mark]=await c.env.DB.batch([
+    c.env.DB.prepare("UPDATE manual_topups SET status='accepted',credited_amount=?2,admin_note=?3,reviewed_at=?4 WHERE id=?1 AND status='pending'").bind(id,micro,(b.note??"").slice(0,500)||null,now),
+    c.env.DB.prepare("INSERT INTO ledger(user_id,delta,kind,ref,note,created_at) SELECT ?1,?2,'topup',?3,'Manual payment',?4 WHERE changes()=1").bind(t.user_id,micro,id,now),
+    c.env.DB.prepare("UPDATE users SET balance=balance+?2 WHERE id=?1 AND changes()=1").bind(t.user_id,micro)
+  ]);
+  if (!mark.meta.changes) return err(c,409,"ALREADY_REVIEWED");
+  try { await tg(c.env.BOT_TOKEN,"sendMessage",{chat_id:t.user_id,text:"Your manual top-up request #"+id+" was approved. "+localCredit+" "+t.currency+" has been credited to your wallet."}); } catch { /* notification is best effort */ }
+  return c.json({ok:true,status:"accepted",credited:micro});
+});
+
 admin.post("/payments/:id/refund", async (c) => {
   const b = (await readBody<{ force?: boolean }>(c)) ?? {};
   const r = await refundPayment(c.env, Number(c.req.param("id")), b.force === true);
@@ -592,7 +633,8 @@ admin.get("/users", async (c) => {
   }
   const { results } = await c.env.DB.prepare(
     `SELECT u.*, (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders,
-       (SELECT COALESCE(SUM(amount), 0) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS paid
+       (SELECT COALESCE(SUM(amount), 0) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS paid,
+       (SELECT per_usd FROM currencies WHERE code='INR') AS inrRate
      FROM (SELECT * FROM users ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY last_seen_at DESC, id DESC LIMIT ${PAGE + 1}) u
      ORDER BY u.last_seen_at DESC, u.id DESC`,
   )
@@ -636,7 +678,9 @@ admin.get("/users/:id", async (c) => {
   if (!id) return err(c, 404, "NOT_FOUND");
   const [user, stats, invitedBy, orders, payments] = await c.env.DB.batch([
     c.env.DB.prepare(
-      `SELECT id, first_name, last_name, username, language_code, lang, balance, banned, can_message, channel_ok, created_at, last_seen_at, home_at
+      `SELECT id, first_name, last_name, username, language_code, lang, balance,
+         (SELECT per_usd FROM currencies WHERE code='INR') AS inrRate,
+         banned, can_message, channel_ok, created_at, last_seen_at, home_at
        FROM users WHERE id = ?1`,
     ).bind(id),
     c.env.DB.prepare(
