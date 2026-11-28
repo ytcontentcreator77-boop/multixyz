@@ -450,7 +450,7 @@ admin.get("/manual-topups", async (c) => {
   const where = status ? "WHERE t.status=?1" : "";
   const stmt = c.env.DB.prepare(
     `SELECT t.id,t.user_id,t.method_id,t.currency,t.amount,t.proof_data,t.status,t.credited_amount,t.admin_note,t.created_at,t.reviewed_at,u.first_name,u.last_name,u.username,m.name AS method_name,m.fee_enabled,m.fee_amount,m.bonus_enabled,m.bonus_amount
-     FROM manual_topups t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN payment_methods m ON m.id=t.method_id ${where} ORDER BY t.id DESC LIMIT 100`
+     FROM manual_topups t LEFT JOIN users u ON u.id=t.user_id LEFT JOIN payment_methods m ON m.id=t.method_id ${where} ORDER BY t.id DESC LIMIT 20`
   );
   const {results}= status ? await stmt.bind(status).all() : await stmt.all();
   return c.json({items:results});
