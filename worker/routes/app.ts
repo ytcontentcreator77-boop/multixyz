@@ -23,6 +23,7 @@ export interface UserRow {
   language_code: string | null;
   lang: string | null;
   balance: number;
+  currency: string;
   notify: number;
   can_message: number;
   terms_accepted_at: number | null;
@@ -384,6 +385,36 @@ app.post("/wallet/topup", async (c) => {
     if (e instanceof TooManyInvoices) return err(c, 429, "TOO_MANY_REQUESTS");
     throw e;
   }
+});
+
+app.get("/wallet/methods", async (c) => {
+  const { results } = await c.env.DB.prepare(
+    "SELECT id,name,currency,details,min_amount,max_amount,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon FROM payment_methods WHERE kind='manual' AND enabled=1 ORDER BY sort,id",
+  ).all();
+  return c.json({ items: results });
+});
+
+app.post("/wallet/manual-topups", async (c) => {
+  if (await channelGateRequired(c.env, c.get("settings"), c.get("user"))) return err(c, 403, "CHANNEL_REQUIRED");
+  const b = await readBody<{ methodId:string; amount:number; proofData:string }>(c);
+  if (!b || typeof b.methodId !== "string" || typeof b.proofData !== "string") return err(c, 400, "INVALID_BODY");
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.proofData) || b.proofData.length > 5_500_000) return err(c, 400, "INVALID_PROOF");
+  const method = await c.env.DB.prepare(
+    "SELECT id,currency,min_amount,max_amount FROM payment_methods WHERE id=?1 AND kind='manual' AND enabled=1",
+  ).bind(b.methodId).first<{id:string;currency:string;min_amount:number;max_amount:number}>();
+  if (!method) return err(c, 404, "METHOD_UNAVAILABLE");
+  const amount = Number(b.amount);
+  if (!Number.isFinite(amount) || amount < method.min_amount || (method.max_amount > 0 && amount > method.max_amount)) return err(c, 400, "INVALID_AMOUNT", {min:method.min_amount,max:method.max_amount});
+  const now = Math.floor(Date.now()/1000);
+  const r = await c.env.DB.prepare(
+    "INSERT INTO manual_topups(user_id,method_id,currency,amount,proof_data,status,created_at) VALUES(?1,?2,?3,?4,?5,'pending',?6) RETURNING id",
+  ).bind(c.get("user").id,method.id,method.currency,amount,b.proofData,now).first<{id:number}>();
+  return c.json({ok:true,id:r!.id,status:"pending"});
+});
+
+app.get("/wallet/manual-topups", async (c) => {
+  const {results}=await c.env.DB.prepare("SELECT id,method_id,currency,amount,status,credited_amount,created_at,reviewed_at,admin_note FROM manual_topups WHERE user_id=?1 ORDER BY id DESC LIMIT 30").bind(c.get("user").id).all();
+  return c.json({items:results});
 });
 
 app.get("/payments/:id", async (c) => {
