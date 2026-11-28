@@ -1402,7 +1402,9 @@ function ledgerLine(r: LedgerRow): { title: string; href?: string } {
   const ref = r.ref ? ` #${r.ref}` : "";
   switch (r.kind) {
     case "topup":
-      return { title: `Top-up with Stars · payment${ref}`, href: r.ref ? `/admin/payments?q=${r.ref}` : undefined };
+      return r.note === "Manual payment"
+        ? { title: `Manual wallet top-up request${ref}`, href: "/admin/manual-topups" }
+        : { title: `Top-up with Stars · payment${ref}`, href: r.ref ? `/admin/payments?q=${r.ref}` : undefined };
     case "order":
       return { title: `Order${ref}`, href: r.ref ? `/admin/orders?q=${r.ref}` : undefined };
     case "refund":
