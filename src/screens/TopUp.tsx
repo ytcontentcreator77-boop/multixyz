@@ -18,6 +18,7 @@ const PRESETS = [50, 100, 250, 500, 1000, 2500, 5000, 10000];
 const CUSTOM = -1;
 /** Pre-selected amount when the route has no `?amount=`. */
 const DEFAULT_STARS = 250;
+type ManualMethod = {id:string;name:string;currency:string;details:string;min_amount:number;max_amount:number;fee_enabled:number;fee_amount:number;bonus_enabled:number;bonus_amount:number;qr_image:string|null;icon:string|null};
 
 /** Entrance delay for `.rise` (spec §7.8 timeline). */
 const at = (ms: number) => `--d:${ms}ms`;
@@ -64,6 +65,13 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
   /** The amount error shows after blur or a Pay tap, never while typing. */
   const [showErr, setShowErr] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [methods,setMethods] = useState<ManualMethod[]>([]);
+  const [manualId,setManualId] = useState("");
+  const [manualAmount,setManualAmount] = useState("");
+  const [proofData,setProofData] = useState("");
+  const [manualBusy,setManualBusy] = useState(false);
+  const [requests,setRequests] = useState<any[]>([]);
+  useEffect(()=>{ void Promise.all([api<{items:ManualMethod[]}>("/wallet/methods"),api<{items:any[]}>("/wallet/manual-topups")]).then(([m,r])=>{setMethods(m.items);setManualId(m.items[0]?.id??"");setRequests(r.items)}).catch(()=>{}); },[]);
 
   const amount = Number(text) || 0;
   const valid = Number.isInteger(amount) && amount >= me.minTopup && amount <= me.maxTopup;
@@ -107,6 +115,29 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
       toast(errText(e), "error");
     }
     setBusy(false);
+  };
+
+  const selectedMethod = methods.find(x=>x.id===manualId);
+  const submitManual = async () => {
+    const n=Number(manualAmount);
+    if(!selectedMethod || !Number.isFinite(n) || n<selectedMethod.min_amount || (selectedMethod.max_amount>0 && n>selectedMethod.max_amount) || !proofData) {
+      toast("Choose a method, enter a valid amount and upload payment proof.","error"); return;
+    }
+    setManualBusy(true);
+    try {
+      await api("/wallet/manual-topups",{method:"POST",body:{methodId:selectedMethod.id,amount:n,proofData}});
+      const r=await api<{items:any[]}>("/wallet/manual-topups"); setRequests(r.items); setManualAmount(""); setProofData("");
+      toast("Payment proof submitted. Your wallet will be credited after admin approval.","ok");
+    } catch(e) { toast(errText(e),"error"); }
+    setManualBusy(false);
+  };
+  const onProof = (e: Event) => {
+    const file=(e.currentTarget as HTMLInputElement).files?.[0];
+    if(!file) return;
+    if(!file.type.startsWith("image/") || file.size>4*1024*1024) { toast("Choose an image smaller than 4 MB.","error"); return; }
+    const reader=new FileReader();
+    reader.onload=()=>setProofData(String(reader.result??""));
+    reader.readAsDataURL(file);
   };
 
   const onInput = (e: Event) => {
@@ -178,6 +209,22 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
         </span>
         <span>{t("topup.note")}</span>
       </div>
+
+      <Section header="Manual payment">
+        {methods.length ? <>
+          <div class="card pad">
+            <label>Payment method<select value={manualId} onChange={e=>setManualId((e.target as HTMLSelectElement).value)}>{methods.map(m=><option value={m.id}>{m.name} · {m.currency}</option>)}</select></label>
+            {selectedMethod?.qr_image ? <img src={selectedMethod.qr_image} alt={selectedMethod.name+" QR"} style="display:block;width:100%;max-width:280px;margin:12px auto;border-radius:12px" /> : null}
+            {selectedMethod?.details ? <p class="note">{selectedMethod.details}</p> : null}
+            <label>Amount ({selectedMethod?.currency})<input type="number" min={selectedMethod?.min_amount} max={selectedMethod?.max_amount||undefined} step="any" value={manualAmount} onInput={e=>setManualAmount((e.target as HTMLInputElement).value)} placeholder={String(selectedMethod?.min_amount??0)}/></label>
+            {selectedMethod ? <p class="note">Minimum: {selectedMethod.min_amount} {selectedMethod.currency}{selectedMethod.max_amount>0?" · Maximum: "+selectedMethod.max_amount+" "+selectedMethod.currency:""}{selectedMethod.fee_enabled?" · Fee: "+selectedMethod.fee_amount+" "+selectedMethod.currency:""}{selectedMethod.bonus_enabled?" · Bonus: "+selectedMethod.bonus_amount+" "+selectedMethod.currency:""}</p> : null}
+            <label>Payment screenshot<input type="file" accept="image/png,image/jpeg,image/webp" onChange={onProof}/></label>
+            {proofData ? <img src={proofData} alt="Payment proof preview" style="display:block;max-width:100%;max-height:220px;margin-top:10px;border-radius:10px"/> : null}
+            <button type="button" class="btn press" disabled={manualBusy} onClick={()=>void submitManual()}>{manualBusy?"Submitting…":"Submit payment proof"}</button>
+          </div>
+        </> : <p class="note">No manual payment methods are currently enabled.</p>}
+      </Section>
+      {requests.length ? <Section header="Manual top-up requests">{requests.map(r=><div class="card pad"><b>#{r.id} · {r.amount} {r.currency}</b><p class="note">{r.method_id} · {r.status}</p></div>)}</Section> : null}
     </Screen>
   );
 }
