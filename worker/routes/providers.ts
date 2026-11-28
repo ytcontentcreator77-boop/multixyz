@@ -80,7 +80,7 @@ providers.put("/icons/category", async (c) => {
   return c.json({ ok: true });
 });
 
-providers.get("/currencies", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT * FROM currencies ORDER BY code").all()).results }));
+providers.get("/currencies", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT * FROM currencies WHERE code IN ('USD','INR','NPR') ORDER BY code").all()).results }));
 providers.put("/currencies/:code", async (c) => {
   const b = await c.req.json<{ per_usd?: number; enabled?: boolean }>().catch(() => null);
   if (!b) return err(c, 400, "BAD_REQUEST");
@@ -88,7 +88,7 @@ providers.put("/currencies/:code", async (c) => {
   return c.json({ ok: true });
 });
 
-providers.get("/payment-methods", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT id,name,kind,currency,details,min_amount,max_amount,fee_pct,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon,enabled,sort FROM payment_methods ORDER BY sort").all()).results }));
+providers.get("/payment-methods", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT id,name,kind,currency,details,min_amount,max_amount,fee_pct,fee_enabled,fee_amount,bonus_enabled,bonus_amount,qr_image,icon,enabled,sort FROM payment_methods WHERE kind='manual' ORDER BY sort").all()).results }));
 providers.post("/payment-methods", async (c) => {
   const b = await c.req.json<Record<string, any>>().catch(() => null);
   if (!b || typeof b.id !== "string" || !/^[a-z0-9_-]{2,40}$/.test(b.id) || !b.name || !["manual"].includes(b.kind ?? "manual")) return err(c,400,"BAD_REQUEST");
