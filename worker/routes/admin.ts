@@ -473,6 +473,7 @@ admin.post("/manual-topups/:id/review", async (c) => {
   if (b.decision==="decline") {
     const r=await c.env.DB.prepare("UPDATE manual_topups SET status='declined',admin_note=?2,reviewed_at=?3 WHERE id=?1 AND status='pending'").bind(id,(b.note??"").slice(0,500)||null,now).run();
     if (!r.meta.changes) return err(c,409,"ALREADY_REVIEWED");
+    try { await tg(c.env.BOT_TOKEN,"sendMessage",{chat_id:t.user_id,text:"Your manual wallet top-up request #"+id+" was declined."}); } catch { /* notification is best effort */ }
     return c.json({ok:true,status:"declined"});
   }
   const [mark]=await c.env.DB.batch([
@@ -481,6 +482,7 @@ admin.post("/manual-topups/:id/review", async (c) => {
     c.env.DB.prepare("UPDATE users SET balance=balance+?2 WHERE id=?1 AND changes()=1").bind(t.user_id,micro)
   ]);
   if (!mark.meta.changes) return err(c,409,"ALREADY_REVIEWED");
+  try { await tg(c.env.BOT_TOKEN,"sendMessage",{chat_id:t.user_id,text:"Your manual top-up request #"+id+" was approved. "+localCredit+" "+t.currency+" has been credited to your wallet."}); } catch { /* notification is best effort */ }
   return c.json({ok:true,status:"accepted",credited:micro});
 });
 
