@@ -133,7 +133,7 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
   const onProof = (e: Event) => {
     const file=(e.currentTarget as HTMLInputElement).files?.[0];
     if(!file) return;
-    if(!file.type.startsWith("image/") || file.size>1*1024*1024) { toast("Choose an image smaller than 4 MB.","error"); return; }
+    if(!file.type.startsWith("image/") || file.size>1*1024*1024) { toast("Choose an image smaller than 1 MB.","error"); return; }
     const reader=new FileReader();
     reader.onload=()=>setProofData(String(reader.result??""));
     reader.readAsDataURL(file);
