@@ -74,8 +74,11 @@ export interface Me {
   photoUrl: string | null;
   lang: Lang;
   langChosen: boolean;
-  /** micro-USD; shown as Stars with balanceStars() */
+  /** micro-USD wallet balance; rendered in the user's selected currency */
   balance: number;
+  /** Selected display currency: INR, NPR or USD */
+  currency: string;
+  currencyRates: { code: string; name: string; symbol: string; perUsd: number }[];
   notify: boolean;
   canMessage: boolean;
   termsAccepted: boolean;
