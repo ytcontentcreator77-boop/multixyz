@@ -13,7 +13,7 @@ import { refreshMe } from "../me";
 import { back as goBack, enc, navigate } from "../router";
 import { confirmDialog, haptic, openLink, type ButtonSpec } from "../tg";
 import { AdminBranding } from "./Branding";
-import { AdminCurrencies, AdminIcons, AdminImport, AdminMessages, AdminPaymentMethods, AdminProviders } from "./Extras";
+import { AdminCurrencies, AdminIcons, AdminImport, AdminManualTopups, AdminMessages, AdminPaymentMethods, AdminProviders } from "./Extras";
 import { balStars, money, starsText, usdStars } from "./fmt";
 import { LEGEND, MoneyCells, MoneyTotalsBar, orderCells, ProfitReport, rateCells, type Report } from "./Money";
 import { AdminsSection, type Owners } from "./Access";
@@ -63,6 +63,7 @@ export function AdminRoutes({ parts, query }: { parts: string[]; query: URLSearc
   if (a === "import" && b) return <AdminImport providerId={b} />;
   if (a === "currencies") return <AdminCurrencies />;
   if (a === "payment-methods") return <AdminPaymentMethods />;
+  if (a === "manual-topups") return <AdminManualTopups />;
   if (a === "messages") return <AdminMessages />;
   if (a === "icons") return <AdminIcons />;
   return <AdminHome />;
@@ -307,6 +308,7 @@ const MANAGE: [string, IconName, string, string][] = [
   ["Service icons", "tag", "var(--pink)", "/admin/icons"],
   ["Currencies", "wallet", "var(--cream)", "/admin/currencies"],
   ["Payment methods", "receipt", "var(--lavender)", "/admin/payment-methods"],
+  ["Manual top-up requests", "wallet", "var(--lime)", "/admin/manual-topups"],
   ["Bot messages", "chat", "var(--sky)", "/admin/messages"],
 ];
 
