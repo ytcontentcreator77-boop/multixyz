@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useState } from "preact/hooks";
 import { updateMe } from "../me";
 import type { LedgerItem } from "../../shared/types";
 import { api } from "../api";
@@ -16,9 +16,6 @@ const QUICK = [100, 250, 500, 1000];
 
 /** Ledger page size (the API returns 30 per page). */
 const PAGE = 30;
-
-/** Balance shown on the last Wallet visit in this app launch. A credit since then counts up from it (spec §7.7). */
-let lastSeenBalance: number | undefined;
 
 /** Leading tile per ledger kind (spec §5.10). No icon = the gold Telegram Stars icon. */
 const KIND: Record<LedgerItem["kind"], { icon?: IconName; plate: string }> = {
