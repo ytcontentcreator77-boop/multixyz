@@ -1484,8 +1484,8 @@ function AdminUser({ id }: { id: string }) {
           <>
             {u.banned ? <Notice tone="warn">Blocked: this user can't open the app.</Notice> : null}
             <div class="grid2 stagger">
-              <Stat label="Balance" ok sub={<Num>{moneyINR(u.balance, u.inrRate)}</Num>}>
-                <Num>{balStars(u.balance)}</Num>
+              <Stat label="Balance" ok sub={<Num>{starsText(balStars(u.balance))}</Num>}>
+                <Num>{moneyINR(u.balance, u.inrRate)}</Num>
               </Stat>
               <Stat label="Paid with Stars" sub={<Num>{money(s.paid)}</Num>}>
                 <Num>{starsText(s.paidStars)}</Num>
