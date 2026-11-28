@@ -2,7 +2,8 @@ import { Fragment, type ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { api, pollDelay } from "../api";
 import { ArtTopUpSuccess } from "../art";
-import { balance, num, stars } from "../format";
+import { starsCredit } from "../../shared/stars";
+import { amount as currencyAmount, balance, num, stars } from "../format";
 import { t, type Key } from "../i18n";
 import { Icon, StarIcon } from "../icons";
 import { refreshMe } from "../me";
@@ -150,6 +151,7 @@ function TopUpForm({ initial, onDone, backTo }: { initial: string | null; onDone
   return (
     <Screen bottom="native" overlay={<BottomButtons main={{ text: t("topup.pay", { stars: num(amount > 0 ? amount : me.minTopup) }), onClick: pay, progress: busy, shine: true }} secondary={{ text: t("common.back"), onClick: () => back(backTo) }} />}>
       <LargeTitle size="title" title={t("topup.title")} sub={tn("topup.balance", { amount: <Num>{balance(me.balance)}</Num> })} />
+      <p class="note center">1 ⭐ adds approximately {currencyAmount(starsCredit(1, me.starsPerUsd))} to your wallet.</p>
 
       <Section
         labelFor="amt"
