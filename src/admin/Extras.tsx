@@ -5,7 +5,7 @@ import { BackNav, BottomButtons, LargeTitle, Notice, Screen, Section, toast } fr
 
 type Provider = { id:number; name:string; api_url:string; api_key:string; usd_rate:number; enabled:number };
 type Currency = { code:string; name:string; symbol:string; per_usd:number; enabled:number };
-type Method = { id:string; name:string; kind:string; currency:string; details:string; min_amount:number; fee_pct:number; icon:string; enabled:number; sort:number };
+type Method = { id:string; name:string; kind:string; currency:string; details:string; min_amount:number; max_amount:number; fee_pct:number; fee_enabled:number; fee_amount:number; bonus_enabled:number; bonus_amount:number; qr_image:string|null; icon:string; enabled:number; sort:number };
 const pageStyle = "admin-extra";
 function Shell({title,sub,children,save}:{title:string;sub?:string;children:any;save?:()=>void}) { return <><BackNav to="/admin"/><Screen bottom="native" overlay={<BottomButtons main={save?{text:"Save changes",onClick:save}:null} secondary={{text:"Back",onClick:()=>navigate("/admin")}}/>}><div class={pageStyle}><LargeTitle size="large" title={title} sub={sub}/>{children}</div></Screen></>; }
 const call = async (path:string, method="GET", body?:unknown) => api<any>(path,{method,body});
@@ -38,11 +38,45 @@ export function AdminCurrencies(){
 }
 
 export function AdminPaymentMethods(){
- const [items,I]=useState<Method[]>([]);useEffect(()=>{void call("/admin/payment-methods").then(r=>I(r.items??[]))},[]);
+ const [items,I]=useState<Method[]>([]),[newId,NI]=useState(""),[newName,NN]=useState(""),[newCurrency,NC]=useState("INR"),[newDetails,ND]=useState(""),[newMin,NMin]=useState("1"),[newMax,NMax]=useState("0"),[newIcon,NIcon]=useState("💳"),[newQr,NQr]=useState("");
+ useEffect(()=>{void call("/admin/payment-methods").then(r=>I(r.items??[]))},[]);
  const update=(i:number,k:keyof Method,v:any)=>I(old=>old.map((x,n)=>n===i?{...x,[k]:v}:x));
- const save=async()=>{try{for(const x of items)await call(`/admin/payment-methods/${x.id}`,"PUT",{name:x.name,kind:x.kind,currency:x.currency,details:x.details,min_amount:Number(x.min_amount),fee_pct:Number(x.fee_pct),icon:x.icon,enabled:!!x.enabled});toast("Payment methods saved","ok")}catch{toast("Could not save payment methods","error")}};
- return <Shell title="Payment methods" sub="Configure which methods are shown and the instructions customers receive." save={()=>void save()}><Notice tone="warn">Enabling a method only publishes its configuration. Automated gateway checkout and payment verification must be integrated before accepting live payments.</Notice><Section header="Available methods">{items.map((x,i)=><div class="admin-extra-card"><div class="admin-extra-row"><b>{x.icon||"💳"} {x.name}</b><label class="inline-check"><input type="checkbox" checked={!!x.enabled} onChange={e=>update(i,"enabled",(e.target as HTMLInputElement).checked)}/> Enabled</label></div><label>Display name<input value={x.name} onInput={e=>update(i,"name",(e.target as HTMLInputElement).value)}/></label><label>Currency code<input value={x.currency} onInput={e=>update(i,"currency",(e.target as HTMLInputElement).value.toUpperCase())}/></label><label>Minimum amount<input type="number" value={x.min_amount} onInput={e=>update(i,"min_amount",(e.target as HTMLInputElement).value)}/></label><label>Fee %<input type="number" value={x.fee_pct} onInput={e=>update(i,"fee_pct",(e.target as HTMLInputElement).value)}/></label><label>Customer instructions<textarea value={x.details} onInput={e=>update(i,"details",(e.target as HTMLTextAreaElement).value)} placeholder="Payment instructions"/></label></div>)}</Section></Shell>
+ const save=async()=>{try{for(const x of items)await call("/admin/payment-methods/"+x.id,"PUT",{name:x.name,kind:x.kind,currency:x.currency,details:x.details,min_amount:Number(x.min_amount),max_amount:Number(x.max_amount),fee_pct:Number(x.fee_pct),fee_enabled:!!x.fee_enabled,fee_amount:Number(x.fee_amount),bonus_enabled:!!x.bonus_enabled,bonus_amount:Number(x.bonus_amount),qr_image:x.qr_image,icon:x.icon,enabled:!!x.enabled});toast("Payment methods saved","ok")}catch{toast("Could not save payment methods","error")}};
+ const add=async()=>{if(!newId.match(/^[a-z0-9_-]{2,40}$/)||!newName.trim())return toast("Use a unique method ID (a-z, 0-9, _ or -) and enter a name.","error");try{await call("/admin/payment-methods","POST",{id:newId,name:newName,currency:newCurrency,details:newDetails,min_amount:Number(newMin),max_amount:Number(newMax),icon:newIcon,qr_image:newQr,enabled:1,sort:100});NI("");NN("");ND("");NQr("");const r=await call("/admin/payment-methods");I(r.items??[]);toast("Manual method added","ok")}catch{toast("Could not add method. Check that its ID is unique.","error")}};
+ const qr=(file:File|null)=>{if(!file)return;if(file.size>1_000_000||!file.type.startsWith("image/"))return toast("QR image must be an image under 1 MB.","error");const r=new FileReader();r.onload=()=>NQr(String(r.result??""));r.readAsDataURL(file)};
+ return <Shell title="Payment methods" sub="Configure manual wallet top-ups, QR codes, limits, fees and bonuses." save={()=>void save()}>
+ <Section header="Add manual payment method"><div class="admin-extra-card"><label>Method ID<input value={newId} onInput={e=>NI((e.target as HTMLInputElement).value.toLowerCase())} placeholder="fonepay"/></label><label>Display name<input value={newName} onInput={e=>NN((e.target as HTMLInputElement).value)} placeholder="Fonepay"/></label><label>Currency<select value={newCurrency} onChange={e=>NC((e.target as HTMLSelectElement).value)}><option>INR</option><option>NPR</option><option>USD</option></select></label><label>Instructions<textarea value={newDetails} onInput={e=>ND((e.target as HTMLTextAreaElement).value)}/></label><label>Minimum<input type="number" value={newMin} onInput={e=>NMin((e.target as HTMLInputElement).value)}/></label><label>Maximum (0 = no limit)<input type="number" value={newMax} onInput={e=>NMax((e.target as HTMLInputElement).value)}/></label><label>Icon / emoji<input value={newIcon} onInput={e=>NIcon((e.target as HTMLInputElement).value)}/></label><label>QR image<input type="file" accept="image/*" onChange={e=>qr((e.target as HTMLInputElement).files?.[0]??null)}/></label>{newQr?<img src={newQr} alt="QR preview" style="max-width:180px"/>:null}<button onClick={()=>void add()}>Add method</button></div></Section>
+ <Section header="Configured methods">{items.map((x,i)=><div class="admin-extra-card" key={x.id}>
+ <div class="admin-extra-row"><b>{x.icon||"💳"} {x.name} · {x.currency}</b><label class="inline-check"><input type="checkbox" checked={!!x.enabled} onChange={e=>update(i,"enabled",(e.target as HTMLInputElement).checked)}/> Enabled</label></div>
+ <label>Display name<input value={x.name} onInput={e=>update(i,"name",(e.target as HTMLInputElement).value)}/></label>
+ <label>Currency<select value={x.currency} onChange={e=>update(i,"currency",(e.target as HTMLSelectElement).value)}><option>INR</option><option>NPR</option><option>USD</option></select></label>
+ <label>Minimum amount<input type="number" value={x.min_amount} onInput={e=>update(i,"min_amount",Number((e.target as HTMLInputElement).value))}/></label>
+ <label>Maximum amount (0 = no limit)<input type="number" value={x.max_amount??0} onInput={e=>update(i,"max_amount",Number((e.target as HTMLInputElement).value))}/></label>
+ <label>Instructions<textarea value={x.details} onInput={e=>update(i,"details",(e.target as HTMLTextAreaElement).value)}/></label>
+ <label class="inline-check"><input type="checkbox" checked={!!x.fee_enabled} onChange={e=>update(i,"fee_enabled",(e.target as HTMLInputElement).checked)}/> Enable fee</label>
+ <label>Fee amount ({x.currency})<input type="number" value={x.fee_amount??0} onInput={e=>update(i,"fee_amount",Number((e.target as HTMLInputElement).value))}/></label>
+ <label class="inline-check"><input type="checkbox" checked={!!x.bonus_enabled} onChange={e=>update(i,"bonus_enabled",(e.target as HTMLInputElement).checked)}/> Enable bonus</label>
+ <label>Bonus amount ({x.currency})<input type="number" value={x.bonus_amount??0} onInput={e=>update(i,"bonus_amount",Number((e.target as HTMLInputElement).value))}/></label>
+ <label>Replace QR image<input type="file" accept="image/*" onChange={e=>{const file=(e.target as HTMLInputElement).files?.[0];if(file){if(file.size>1_000_000)return toast("QR image must be under 1 MB.","error");const r=new FileReader();r.onload=()=>update(i,"qr_image",String(r.result??""));r.readAsDataURL(file)}}}/></label>
+ {x.qr_image?<img src={x.qr_image} alt="Payment QR" style="max-width:180px"/>:null}
+ <button class="danger" onClick={async()=>{if(!confirm("Disable this payment method?"))return;await call("/admin/payment-methods/"+x.id,"DELETE");update(i,"enabled",0)}}>Disable method</button>
+ </div>)}</Section></Shell>
 }
+
+export function AdminManualTopups(){
+ const [items,I]=useState<any[]>([]),[status,S]=useState("pending"),[busy,B]=useState<number|null>(null);
+ const load=()=>call("/admin/manual-topups?status="+status).then(r=>I(r.items??[])).catch(()=>toast("Could not load manual top-ups","error"));
+ useEffect(()=>{void load()},[status]);
+ const review=async(x:any,decision:"accept"|"decline")=>{
+   let creditAmount:number|undefined;
+   if(decision==="accept"){const raw=prompt("Amount to credit in "+x.currency+" (defaults to amount minus fee plus bonus):",String(Number(x.amount)-(x.fee_enabled?Number(x.fee_amount):0)+(x.bonus_enabled?Number(x.bonus_amount):0)));if(raw===null)return;creditAmount=Number(raw);if(!Number.isFinite(creditAmount)||creditAmount<=0)return toast("Enter a valid credit amount.","error")}
+   if(!confirm((decision==="accept"?"Approve and credit wallet for ":"Decline ")+x.first_name+"?"))return;
+   B(x.id);try{await call("/admin/manual-topups/"+x.id+"/review","POST",{decision,creditAmount});toast(decision==="accept"?"Top-up approved and wallet credited":"Top-up declined","ok");await load()}catch{toast("Review failed; this request may already have been reviewed.","error")}B(null)
+ };
+ return <Shell title="Manual top-up requests" sub="Review payment screenshots and credit user wallets."><Section header="Request status"><select value={status} onChange={e=>S((e.target as HTMLSelectElement).value)}><option value="pending">Pending</option><option value="all">All requests</option></select></Section>
+ {items.length?items.map(x=><div class="admin-extra-card" key={x.id}><b>Request #{x.id} · {x.amount} {x.currency}</b><small>{x.first_name} {x.last_name} · ID {x.user_id} {x.username?"· @"+x.username:""}</small><small>{x.method_name||x.method_id} · {new Date(x.created_at*1000).toLocaleString()}</small>{x.proof_data?<a href={x.proof_data} target="_blank" rel="noreferrer"><img src={x.proof_data} alt="Payment proof" style="display:block;max-width:100%;max-height:320px;margin:12px 0;border-radius:10px"/></a>:null}{x.admin_note?<small>{x.admin_note}</small>:null}{x.status==="pending"?<div class="admin-extra-tools"><button disabled={busy===x.id} onClick={()=>void review(x,"accept")}>Approve</button><button class="danger" disabled={busy===x.id} onClick={()=>void review(x,"decline")}>Decline</button></div>:<small>Status: {x.status} · Credited: {x.credited_amount??"—"}</small>}</div>):<p>No requests in this view.</p>}</Shell>
+}
+
 
 const messageKeys=["welcome","orderPlaced","orderCompleted","orderPartial","orderCancelled","orderFailed","orderRefunded","starsRefunded","topupDone","orderNotPlaced","help","paysupport","referralReward"];
 export function AdminMessages(){
