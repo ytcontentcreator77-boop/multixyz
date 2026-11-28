@@ -631,7 +631,8 @@ admin.get("/users", async (c) => {
   }
   const { results } = await c.env.DB.prepare(
     `SELECT u.*, (SELECT COUNT(*) FROM orders o WHERE o.user_id = u.id) AS orders,
-       (SELECT COALESCE(SUM(amount), 0) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS paid
+       (SELECT COALESCE(SUM(amount), 0) FROM payments p WHERE p.user_id = u.id AND p.status = 'paid') AS paid,
+       (SELECT per_usd FROM currencies WHERE code='INR') AS inrRate
      FROM (SELECT * FROM users ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY last_seen_at DESC, id DESC LIMIT ${PAGE + 1}) u
      ORDER BY u.last_seen_at DESC, u.id DESC`,
   )
