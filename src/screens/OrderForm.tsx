@@ -9,7 +9,6 @@ import type { OrderView, ServiceDetail, ServiceField } from "../../shared/types"
 import { platformName } from "../../shared/platforms";
 import { linkExample, linkProblem, normalizeLink } from "../../shared/links";
 import { api, ApiError, cachedApi } from "../api";
-import { starsToCover } from "../../shared/stars";
 import { amount, balance, duration, iso, lower, lrm, num, short, stars } from "../format";
 import { catName, t, tErr } from "../i18n";
 import { Icon, StarIcon } from "../icons";
@@ -17,7 +16,7 @@ import { refreshMe } from "../me";
 import { reducedMotion } from "../motion";
 import { enc, navigate } from "../router";
 import { meStore } from "../store";
-import { closingConfirmation, haptic, openInvoice, type ButtonSpec } from "../tg";
+import { closingConfirmation, haptic, type ButtonSpec } from "../tg";
 import {
   BackNav,
   BottomButtons,
@@ -27,7 +26,6 @@ import {
   FlowSteps,
   Notice,
   Num,
-  PayOption,
   PlatformLogo,
   Presets,
   QuickChip,
@@ -41,8 +39,6 @@ import {
 import { primePlaced } from "./OrderPlaced";
 import { FavButton } from "./Favorites";
 import { CategorySheet, PlatformSheet, ServiceSheet } from "./Pickers";
-
-type PayWith = "balance" | "stars";
 
 const units = () => ({ m: t("units.m"), h: t("units.h"), d: t("units.d") });
 const PRESETS = [100, 500, 1000, 5000, 10000, 50000];
@@ -83,8 +79,6 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
   const [editing, setEditing] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [drip, setDrip] = useState(0);
-  /** null until the user picks: then the balance is used when it covers the order, Stars otherwise. */
-  const [payPick, setPayPick] = useState<PayWith | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
@@ -138,16 +132,12 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
   const linesKey = svc.linesField;
   const qty = qtyPick ?? initialQty(svc, query);
   const quantity = svc.quantityMode === "lines" && linesKey ? countLines(fields[linesKey] ?? "") : fixed ? svc.min : qty;
-  // Money is micro-USD; users see Stars. Paying in Stars asks for the fewest Stars whose value covers the order.
+  // Prices are stored in micro-USD and rendered in the selected currency. Orders always use wallet balance.
   const total = charge(svc, quantity);
   const enough = me.balance >= total;
-  const payWith: PayWith = payPick ?? (enough ? "balance" : "stars");
-  const shortOnBalance = payWith === "balance" && !enough;
-  // The total is shown as the Stars that cover it, so a shown balance >= the shown total can always pay
-  const invoiceStars = starsToCover(total, me.starsPerUsd);
-  const totalStars = invoiceStars;
-  // Top-up (whole Stars) that covers the order: the shortfall, at least the minimum top-up, within the maximum.
-  const needRaw = Math.max(starsToCover(total - me.balance, me.starsPerUsd), me.minTopup);
+  const shortOnBalance = !enough;
+  // Stars are used only to calculate a convenient wallet top-up amount.
+  const needRaw = Math.max(Math.ceil(Math.max(0,total-me.balance) / 1_000_000 * me.starsPerUsd), me.minTopup);
   const need = me.maxTopup > 0 ? Math.min(needRaw, me.maxTopup) : needRaw;
 
   // Same rules as the server (shared/links.ts), so a link provider would reject is caught before paying
@@ -201,11 +191,6 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
       if (r.top < 0 || r.bottom > h - 8) card.scrollIntoView({ block: "center", behavior: smooth() });
     }, 300);
 
-  const pickPay = (p: PayWith) => {
-    setPayPick(p);
-    setError(null);
-  };
-
   const paste = async () => {
     try {
       const text = await navigator.clipboard.readText();
@@ -248,19 +233,9 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
       quantity,
       fields: Object.fromEntries(Object.entries(fields).filter(([, v]) => v.trim())),
       dripMinutes: drip || undefined,
-      payWith,
     };
     // No success haptic here: OrderPlaced fires it in time with its celebration (spec §7.8).
     try {
-      if (payWith === "stars") {
-        const r = await api<{ invoice: string; paymentId: number }>("/orders", { body });
-        const status = await openInvoice(r.invoice);
-        if (status === "paid" || status === "pending") {
-          closingConfirmation(false);
-          navigate(`/placed/0?payment=${r.paymentId}`, { replace: true });
-        } else setBusy(false);
-        return;
-      }
       const r = await api<{ order: OrderView }>("/orders", { body });
       closingConfirmation(false);
       void refreshMe();
@@ -271,7 +246,7 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
       haptic.error();
       setBusy(false);
       setError(errText(e));
-      if (e instanceof ApiError && e.code === "INSUFFICIENT_FUNDS") setPayPick("stars");
+
     }
   };
 
@@ -292,7 +267,7 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
   const main: ButtonSpec = shortOnBalance
     ? { text: t("form.addFunds", { amount: lrm(stars(need)) }), onClick: addFunds }
     : {
-        text: payWith === "stars" ? t("form.payStars", { stars: num(invoiceStars) }) : t("form.pay", { amount: lrm(stars(totalStars)) }),
+        text: t("form.pay", { amount: lrm(amount(total)) }),
         onClick: submit,
         progress: busy,
         shine: true,
@@ -468,26 +443,11 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
         </Section>
       ) : null}
 
-      {/* 7-8. Pay with, and a payment (API) error right under it */}
-      <Section header={t("form.payWith")}>
-        <div class="pay-opts" role="radiogroup" aria-label={t("form.payWith")}>
-          <PayOption
-            on={payWith === "balance"}
-            onClick={() => pickPay("balance")}
-            title={t("form.balance")}
-            sub={enough ? <Num>{balance(me.balance)}</Num> : t("form.notEnoughShort")}
-            low={!enough}
-            plate="var(--lavender)"
-            icon={<Icon name="wallet" size={17} />}
-          />
-          <PayOption
-            on={payWith === "stars"}
-            onClick={() => pickPay("stars")}
-            title={t("form.stars")}
-            sub={<Num>{stars(invoiceStars)}</Num>}
-            plate="var(--cream)"
-            icon={<StarIcon size={17} />}
-          />
+      {/* Orders are paid only from the wallet. Stars are available on Add Funds. */}
+      <Section header={t("form.balance")}>
+        <div class="card pad">
+          <b>{balance(me.balance)}</b>
+          <p class="note">{enough ? "This order will be deducted from your wallet balance." : "Your wallet balance is too low. Add funds to continue."}</p>
         </div>
         {error ? <Notice tone="error">{error}</Notice> : null}
       </Section>
@@ -515,15 +475,11 @@ export function OrderForm({ serviceId, query }: { serviceId: number; query: URLS
             {fixed ? null : <span>{t("form.totalSub", { qty: iso(num(quantity)), rate: iso(amount(svc.rate)) })}</span>}
           </div>
           <div class="amt" aria-live="polite">
-            <Num>{stars(totalStars)}</Num>
+            <Num>{amount(total)}</Num>
           </div>
         </div>
         <p class="note center">
-          {payWith === "stars"
-            ? t("form.starsNote")
-            : enough
-              ? t("form.balanceAfter", { amount: iso(balance(me.balance - total)) })
-              : t("form.notEnough", { amount: iso(stars(need)) })}
+          {enough ? t("form.balanceAfter", { amount: iso(balance(me.balance - total)) }) : t("form.notEnough", { amount: iso(stars(need)) })}
         </p>
       </Section>
     </>
