@@ -22,3 +22,4 @@ CREATE TABLE manual_topups (
 );
 CREATE INDEX manual_topups_status ON manual_topups(status, id DESC);
 CREATE INDEX manual_topups_user ON manual_topups(user_id, id DESC);
+UPDATE settings SET value = '41.75' WHERE key = 'stars_per_usd' AND value = '77';
