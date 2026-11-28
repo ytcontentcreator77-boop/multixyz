@@ -1323,6 +1323,7 @@ interface UserRow {
   last_name: string;
   username: string | null;
   balance: number;
+  inrRate: number;
   banned: number;
   orders: number;
   paid: number;
@@ -1349,8 +1350,8 @@ function AdminUsers() {
               <Row
                 key={u.id}
                 title={fullName(u)}
-                meta={`${u.username ? `@${u.username} · ` : ""}ID ${u.id} · ${plural(u.orders, "order")} · paid ${balStars(u.paid)}${u.banned ? " · blocked" : ""}`}
-                value={<Num>{balStars(u.balance)}</Num>}
+                meta={`${u.username ? `@${u.username} · ` : ""}ID ${u.id} · ${plural(u.orders, "order")} · paid ${moneyINR(u.paid, u.inrRate)}${u.banned ? " · blocked" : ""}`}
+                value={<Num>{moneyINR(u.balance, u.inrRate)}</Num>}
                 onClick={() => navigate(`/admin/users/${u.id}`)}
               />
             ))}
@@ -1645,7 +1646,7 @@ function BalanceSheet({ u, onClose, onSaved }: { u: UserProfile["user"]; onClose
   return (
     <Sheet
       title="Change balance"
-      sub={`${name} has ${starsText(have)} · ${money(u.balance)}`}
+      sub={`${name} has ${moneyINR(u.balance, u.inrRate)} · ${starsText(have)}`}
       onClose={onClose}
       footer={
         <button type="button" class={`btn${mode === "remove" ? " danger" : ""}`} disabled={busy} onClick={save}>
