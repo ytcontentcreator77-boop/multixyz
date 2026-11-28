@@ -396,7 +396,7 @@ app.post("/wallet/manual-topups", async (c) => {
   if (await channelGateRequired(c.env, c.get("settings"), c.get("user"))) return err(c, 403, "CHANNEL_REQUIRED");
   const b = await readBody<{ methodId:string; amount:number; proofData:string }>(c);
   if (!b || typeof b.methodId !== "string" || typeof b.proofData !== "string") return err(c, 400, "INVALID_BODY");
-  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.proofData) || b.proofData.length > 5_500_000) return err(c, 400, "INVALID_PROOF");
+  if (!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(b.proofData) || b.proofData.length > 1_500_000) return err(c, 400, "INVALID_PROOF");
   const method = await c.env.DB.prepare(
     "SELECT id,currency,min_amount,max_amount FROM payment_methods WHERE id=?1 AND kind='manual' AND enabled=1",
   ).bind(b.methodId).first<{id:string;currency:string;min_amount:number;max_amount:number}>();
