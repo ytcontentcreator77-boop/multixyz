@@ -84,7 +84,7 @@ export async function onPreCheckout(env: Env, q: { id: string; from: { id: numbe
   const p = await paymentFromPayload(env, q.invoice_payload);
   const now = Math.floor(Date.now() / 1000);
   const valid =
-    !!p && p.status === "pending" && p.user_id === q.from.id && q.currency === "XTR" && q.total_amount === p.stars && now - p.created_at < 3600;
+    !!p && p.draft === null && p.status === "pending" && p.user_id === q.from.id && q.currency === "XTR" && q.total_amount === p.stars && now - p.created_at < 3600;
   // Don't take Stars from a banned user, we would not let them spend the balance anyway
   const banned = valid ? !!(await env.DB.prepare("SELECT banned FROM users WHERE id = ?1").bind(q.from.id).first<{ banned: number }>())?.banned : false;
   const ok = valid && !banned;
@@ -150,7 +150,9 @@ export async function onSuccessfulPayment(
   const button = (id?: number) =>
     s.app_url ? { inline_keyboard: [[webAppButton(botText(lang, id ? "viewOrder" : "open"), `${s.app_url}/#/${id ? `order/${id}` : "wallet"}`, id ? "viewOrder" : "open")]] } : undefined;
 
-  if (!p.draft) {
+  {
+    // All Stars invoices now fund the wallet only. Legacy pending order invoices are rejected at pre-checkout;
+    // if Telegram nevertheless reports one as paid, credit it as wallet funds and never place an order directly.
     const bal = await env.DB.prepare("SELECT balance FROM users WHERE id = ?1").bind(p.user_id).first<{ balance: number }>();
     await tg(env.BOT_TOKEN, "sendMessage", {
       chat_id: p.user_id,
@@ -160,31 +162,7 @@ export async function onSuccessfulPayment(
     });
     return;
   }
-  const draft = JSON.parse(p.draft) as OrderDraft;
-  try {
-    const svc = await getService(env, s, lang, draft.serviceId);
-    if (!svc) throw new OrderError("SERVICE_UNAVAILABLE");
-    const check = checkDraft({ ...svc, type_key: svc.typeKey, dripfeed: !!svc.dripFeed, dripMax: svc.dripFeed?.max_total_minutes ?? null }, draft);
-    if ("error" in check) throw new OrderError(check.error);
-    const order = await placeOrder(env, p.user_id, svc, check.link, check.quantity, check.fields, draft.dripMinutes);
-    await env.DB.prepare("UPDATE payments SET order_id = ?2 WHERE id = ?1").bind(p.id, order.id).run();
-    await tg(env.BOT_TOKEN, "sendMessage", {
-      chat_id: p.user_id,
-      text: botText(lang, "orderPlaced", { id: String(order.np_order_id ?? order.id), service: order.service_name, quantity: groupInt(order.quantity), link: linkText(order.link) }),
-      link_preview_options: { is_disabled: true },
-      parse_mode: "HTML",
-      reply_markup: button(order.id),
-    });
-  } catch (e) {
-    const reason = e instanceof OrderError ? e.code : "ERROR";
-    await tg(env.BOT_TOKEN, "sendMessage", {
-      chat_id: p.user_id,
-      text: botText(lang, "orderNotPlaced", { amount: paid, reason }),
-      parse_mode: "HTML",
-      reply_markup: button(),
-    });
-  }
-}
+
 
 type RefundResult = { ok: boolean; error?: string; details?: Record<string, unknown> };
 
