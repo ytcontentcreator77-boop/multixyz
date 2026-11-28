@@ -83,7 +83,7 @@ providers.put("/icons/category", async (c) => {
 providers.get("/currencies", async (c) => c.json({ items: (await c.env.DB.prepare("SELECT * FROM currencies WHERE code IN ('USD','INR','NPR') ORDER BY code").all()).results }));
 providers.put("/currencies/:code", async (c) => {
   const b = await c.req.json<{ per_usd?: number; enabled?: boolean }>().catch(() => null);
-  if (!b) return err(c, 400, "BAD_REQUEST");
+  if (!b || (b.per_usd !== undefined && (!Number.isFinite(b.per_usd) || b.per_usd <= 0))) return err(c, 400, "BAD_REQUEST");
   await c.env.DB.prepare("UPDATE currencies SET per_usd = COALESCE(?1, per_usd), enabled = COALESCE(?2, enabled) WHERE code = ?3").bind(b.per_usd ?? null, b.enabled === undefined ? null : +b.enabled, c.req.param("code")).run();
   return c.json({ ok: true });
 });
